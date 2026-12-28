@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>God Needs a Hand: figure studio</title><link rel="stylesheet" href="ui.css"><canvas id="c"></canvas>
+<script type="module">
+// Stages exact moments with the game's own renderer, so the paper's pictures are the real game.
+// /figures?shot=carry previews one. tools/figures.mjs asks for each one at print size.
+import { World, THREE, makeSky, godSpot } from './world.js'; import { bolt, time } from './look.js'; import { poseHand } from './hands.js'; import { height, KNOLLS } from './terrain.js';
+const canvas = document.getElementById('c'), r = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+const V3 = (...a) => new THREE.Vector3(...a), person = (p, x, z, o = {}) => ({ i: 'a' + p, p, s: 'run', x, z, y: o.y ?? Math.max(height(x, z), (o.sea || 0) - 0.55), r: 0, f: 0, dn: 3, st: 0, sv: 0, lf: 0, dl: 0, sd: 0, o: 0, ...o });
+const hand = (i, x, y, z, mode, yaw = 0, lo = 1, g = 0) => ({ x, y, z, m: mode, d: -yaw - Math.PI / 2, lo, g, j: poseHand(i, { x, y, z }, yaw, mode) });
+const base = o => ({ ph: 'run', left: 30, sea: 0.1, need: 5, lit: 2, fl: [0, 3], w: null, tug: 0, out: null, a: [], h: [null, null], ...o });
+const at = (k, d, s = 0) => { const q = KNOLLS[k], l = Math.hypot(q.x, q.z); return [q.x / l * d - q.z / l * s, q.z / l * d + q.x / l * s]; };
+const village = [person(2, ...at(4, 6), { f: 1, r: 2.2 }), person(1, ...at(0, 8), { r: 0.6 })];
+const judged = (o = {}) => base({ ph: 'judge', lit: 4, tug: 0.12, sea: 1.5, a: [person(0, 0, 0, { sv: 2, sd: 1 }), person(7, 0, 0, { s: 'shadow', o: 1, sd: -1 }), person(2, 0, 0, { sv: 1, sd: 1 }), person(1, 0, 0, { s: 'shadow', lf: 1, sd: -1 })], ...o });
+export const SHOTS = {
+  cast: { s: base({ sea: 0.1, fl: [], a: [0, 1, 2, 3, 4, 5, 6, 7].map(p => person(p, (p % 4) * 0.95 + 0.6 + (p > 3 ? 0.45 : 0), p > 3 ? 7.6 : 8.7, { r: 1.45, f: p === 2 || p === 5 ? 1 : 0 })).concat({ ...person(0, 5.1, 7.6, { s: 'shadow', r: 1.7 }), i: 'z' }) }), p: V3(2.8, 2.5, 13.6), l: V3(2.8, 0.75, 8), fov: 32 },
+  skyNight: { s: base({ sea: 0.1, lit: 2, a: [person(0, -11, -2, { f: 1, r: 2.6 })] }), sea: 1, p: V3(-6.6, 3.6, -0.6), l: V3(-18, 4.4, -5), fov: 66 },
+  skyStorm: { s: base({ ph: 'flood', sea: 0.9, lit: 2, a: [person(2, -10.4, -2.6, { y: 0.9, r: 2.6 })] }), sea: 1, p: V3(-6.6, 3.6, -0.6), l: V3(-18, 4.4, -5), fov: 66 },
+  wave: { s: base({ ph: 'flood', sea: 0.8, lit: 2, fl: [1], w: { d: 2.75, t: 0.6 }, a: [person(0, -9.6, 1.6, { y: 1.2, r: 3 }), person(1, -7.2, 4.4, { s: 'down', y: 0.7 })] }), sea: 1, p: V3(-1.5, 4.6, -5.5), l: V3(-12.6, 1.6, 4.2), fov: 60 },
+  bolt: { s: base({ ph: 'flood', sea: 0.9, lit: 2 }), sea: 1, bolt: 0.7, p: V3(-6.6, 3.6, -0.6), l: V3(-18, 4.4, -1), fov: 74 },
+  skyDawn: { s: base({ ph: 'result', lit: 5, sea: 1.5, tug: 1, out: { dawn: true }, a: [] }), sea: 1, p: V3(-6.6, 3.9, 1.6), l: V3(-18, 4.7, -1), fov: 66 },
+  walk: { s: base({ sea: 0.1, fl: [], a: [0, 1, 2, 3].map(p => person(p, 0, 8, { r: 0, f: p === 2 ? 1 : 0 })).concat(person(7, 0, 8, { s: 'shadow' })) }), move: (s, i) => s.a.forEach((a, k) => { a.x = -26.5 + i * [0.065, 0.065, 0.065, 0.11, 0.075][k] - [0, 1.2, 2.4, 17.6, 3.0][k] + (k > 3 ? 0 : 0); a.z = k > 3 ? 7.2 : 8.4; a.y = height(a.x, a.z); }), p: V3(1.6, 2.1, 13.4), l: V3(-0.6, 0.7, 8.2), fov: 34 },
+  handTop: { s: base({ fl: [], lit: 0, h: [hand(0, 3.2, 3.2, 7, 'open', 0, 0), hand(1, 7.4, 3.2, 7, 'open', 0, 1, 0.8)] }), p: V3(5.3, 12, 10.5), l: V3(5.3, 3, 6.6), fov: 38 },
+  handPalm: { s: base({ fl: [], lit: 0, h: [hand(0, 3.2, 5.2, 7, 'cup', 0, 0), hand(1, 7.4, 5.2, 7, 'flat', 0, 1, 0.2)] }), p: V3(5.3, 2.2, 0), l: V3(5.3, 5, 6.6), fov: 50 },
+  godFace: { s: judged({ a: [person(0, 0, 0, { sv: 2, sd: 1 }), person(2, 0, 0, { sv: 1, sd: 1 })] }), p: V3(2.6, 2.9, 2.2), l: V3(5.9, 1.75, 0), fov: 34 },
+  godBack: { s: judged(), p: V3(8.8, 2.9, 1.4), l: V3(5.3, 1.7, 0), fov: 40 },
+  carry: { s: base({ a: [...village, person(0, 3.6, 7.2, { s: 'held', y: 3.3, f: 1, r: 1.9 }), person(4, -5.0, 6.6, { r: 1.2 }), person(7, -1.6, 8.2, { s: 'shadow', o: 1, r: 2.9 })], h: [hand(0, -5.6, 2.1, 5.4, 'cup', -0.5), hand(1, 3.6, 3.8, 7.2, 'pinch', 1.0, 0, 0.8)] }), p: V3(-1.5, 8.6, 17.5), l: V3(0.4, 1.7, 1.2), fov: 42 },
+  run: { s: base({ lit: 1, fl: [1, 3], a: [person(0, ...at(1, 6.4), { f: 1, r: -1.3 }), person(1, ...at(0, 5.4), { r: 0.6 }), person(2, ...at(2, 7.6), { r: 2 }), person(7, ...at(1, 8.7, 0.5), { s: 'shadow', o: 1, r: -1.9 })] }), p: V3(1.6, 3.7, 13.2), l: V3(-0.9, 1.7, 4), fov: 44 },
+  flood: { s: base({ ph: 'flood', sea: 1.05, lit: 3, fl: [2], w: { d: -0.45, t: 1.0 }, a: [person(0, 5.7, 5.4, { s: 'down', y: 0.85, r: 1 }), person(1, 7.6, 3.2, { s: 'down', y: 0.85, r: 2 }), person(2, -1.2, 5.2, { f: 1, sea: 1.05, r: -1 }), person(7, 3.6, 8.2, { s: 'shadow', o: 1, y: 1.05, r: -1 })], h: [hand(0, 1.8, 6.6, 5.8, 'open', -0.8, 0), null] }), p: V3(-5, 7.6, 17), l: V3(3.2, 1.0, 1.8), fov: 44 },
+  judge: { s: judged(), p: V3(11.8, 3.6, 2.9), l: V3(3.6, 1.75, 0), fov: 36 },
+  judgeEyes: { s: judged({ tug: 0.05 }), eye: 1, fov: 62 },
+  dawn: { s: judged({ lit: 5, tug: 1, ph: 'result', out: { dawn: true } }), p: V3(11.8, 3.5, 3.0), l: V3(2.7, 2.3, 0), fov: 42, dawn: 1 },
+  pinch: { s: base({ fl: [], lit: 0, a: [person(0, 6.9, 0.2, { s: 'held', y: 2.3, r: 1.1 })], h: [null, hand(1, 6.9, 3.1, 0.2, 'pinch', 0.5, 0, 0.8)] }), p: V3(14.6, 4.8, -2.8), l: V3(6.9, 1.9, 0.3), fov: 42 },
+  cup: { s: base({ fl: [], lit: 0, a: [person(1, 6.9, 0.2, { r: 1.2 }), person(7, 8.7, 2.3, { s: 'shadow', o: 1, r: -2.3 })], h: [null, hand(1, 6.9, 2.2, 0.2, 'cup', 0.3)] }), p: V3(14.6, 4.8, -2.8), l: V3(6.9, 1.9, 0.3), fov: 42 },
+  flat: { s: base({ ph: 'flood', sea: 1.15, fl: [], lit: 0, a: [person(2, 6.5, 0.4, { y: 1.62, f: 1, r: 2.9 })], h: [null, { ...hand(1, 6.9, 1.95, 1.7, 'flat', 1.1), d: 0.1 }] }), p: V3(14.6, 4.8, -2.8), l: V3(6.9, 1.9, 0.3), fov: 42 },
+  slap: { s: base({ fl: [], lit: 0, a: [person(7, 7.3, -1.9, { s: 'shadow', o: 1, st: 3, r: -0.6 })], h: [null, { ...hand(1, 6.7, 1.5, 2.3, 'flat', 0), lo: 0 }] }), p: V3(14.6, 4.8, -2.8), l: V3(6.9, 1.9, 0.3), fov: 42, ev: [{ type: 'slap', x: 6.7, z: 0.8, hits: 1 }] },
+  phone: { s: base({ lit: 2, fl: [3], a: [person(0, 2.4, 7.2, { f: 1, r: -1.9 }), person(2, 0.2, 5.0, { r: -1 }), person(7, 3.7, 4.6, { s: 'shadow', o: 1, r: 2.1 })], h: [null, hand(1, 0.9, 5.2, 0.6, 'open', 0.2, 0)] }), chase: 'a0', fov: 66 }
+};
+export function shot(name, w, h, ratio = 1) {
+  const S = SHOTS[name], scene = new THREE.Scene(), world = new World(), sky = makeSky(), cam = new THREE.PerspectiveCamera(S.fov, w / h, 0.05, 400); scene.add(world.root, sky); r.setPixelRatio(ratio); r.setSize(w, h, false); world.moon.shadow.mapSize.set(4096, 4096);
+  for (let i = 0; i < 420; i++) { S.move && S.move(S.s, i); world.update(S.s, 1 / 30, { ev: i === 408 ? S.ev || [] : [], horizon: !!S.chase || !!S.sea, firstPerson: !!S.eye }); } if (S.s.w) world.t = 14.3;
+  if (S.chase) { const a = S.s.a[0], q = Math.atan2(a.x, a.z); cam.position.set(a.x + Math.sin(q) * 4.6, a.y + 3.1, a.z + Math.cos(q) * 4.6); cam.lookAt(a.x - Math.sin(q) * 2.4, a.y + 1.3, a.z - Math.cos(q) * 2.4); }
+  else if (S.eye) { const g = godSpot(S.s.tug); cam.position.set(g.x + 0.4, g.feet + 0.95, 0); cam.lookAt(0, 2.2, 0); } else { cam.position.copy(S.p); cam.lookAt(S.l); }
+  if (S.bolt) { bolt.value = S.bolt; time.value = 10; } sky.position.copy(cam.position); world.spread(cam); r.render(scene, cam); r.render(scene, cam); return canvas;
+}
+await document.fonts.load('700 40px "Alegreya Sans"'); const q = new URLSearchParams(location.search);
+if (q.has('shot')) shot(q.get('shot'), innerWidth, innerHeight, 1);
+if (q.has('sheet')) { document.body.style.overflow = 'auto'; const out = document.createElement('div'); out.style.cssText = 'position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:#14384a'; document.body.append(out); canvas.style.visibility = 'hidden'; for (const n of (q.get('sheet') || Object.keys(SHOTS).join()).split(',')) { const i = new Image(); shot(n, 720, 540); i.src = canvas.toDataURL('image/jpeg', 0.9); i.style.width = '100%'; i.title = n; out.append(i); } }
+const SIZES = { carry: [2600, 1300], phone: [1200, 1300], judge: [1600, 1200], judgeEyes: [1400, 1300], run: [1600, 1200], flood: [1600, 1200], dawn: [1600, 1200], pinch: [1400, 1050], cup: [1400, 1050], flat: [1400, 1050], slap: [1400, 1050] };
+window.studio = { shot, names: Object.keys(SHOTS), sizes: SIZES, ready: true, async save(name, w, h) { shot(name, w, h); const b = await new Promise(f => canvas.toBlob(f, 'image/jpeg', 0.94)); return (await fetch('/save/' + name + '.jpg', { method: 'POST', body: b })).status; } };
+</script></html>
+<script type="module">if (location.search === '?save') { while (!window.studio) await new Promise(r => setTimeout(r, 50)); for (const n of studio.names) document.title = n + ' ' + await studio.save(n, ...studio.sizes[n]); document.title = 'all saved'; }</script>

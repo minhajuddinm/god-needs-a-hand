@@ -1,0 +1,8 @@
+paper
+research
+tests
+tools
+logs
+*.pdf
+*.mp4
+*.ps1

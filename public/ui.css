@@ -1,0 +1,12 @@
+@font-face{font-family:Caprasimo;src:url(vendor/caprasimo-latin-400-normal.woff2)}
+@font-face{font-family:"Alegreya Sans";src:url(vendor/alegreya-sans-latin-400-normal.woff2)}
+@font-face{font-family:"Alegreya Sans";font-weight:700;src:url(vendor/alegreya-sans-latin-700-normal.woff2)}
+:root{--deep:#0e2a38;--sea:#1f6f86;--sand:#f1dfb6;--flame:#ffb347;--coral:#ff7a5c;--shade:#cdb0ff}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#14384a;color:var(--sand);font:400 19px/1.35 "Alegreya Sans",sans-serif;-webkit-user-select:none;user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}h1,h2,.big{font-family:Caprasimo,serif;font-weight:400;line-height:1.05;margin:0;text-wrap:balance}
+button{font:700 20px "Alegreya Sans",sans-serif;color:var(--deep);background:var(--flame);border:0;border-radius:999px;padding:12px 26px;cursor:pointer}button:active{transform:scale(.97)}button:focus-visible{outline:3px solid #fff;outline-offset:3px}button.quiet{background:none;color:var(--sand);box-shadow:inset 0 0 0 2px var(--sand)}
+#ask{position:fixed;inset:0;z-index:9;overflow:auto;display:grid;align-content:center;justify-items:center;gap:12px;padding:20px;text-align:center;background:var(--deep)}#ask h1{font-size:clamp(32px,7vw,56px);color:var(--flame);margin-bottom:6px}#ask label{font-weight:700}#ask div{display:flex;gap:10px}#ask p{max-width:40ch;opacity:.85}#ask #alone{margin-top:12px}
+input,select{font:700 20px "Alegreya Sans",sans-serif;color:var(--deep);background:var(--sand);border:0;border-radius:14px;padding:10px 16px}#code{width:6.4em;text-align:center;text-transform:uppercase;letter-spacing:.14em;user-select:text;-webkit-user-select:text}input:focus-visible,select:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#lead{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:center}
+[hidden]{display:none!important}p{margin:0}
+.pips{display:inline-flex;gap:.18em}.pips svg{height:1.15em;fill:#0e2a3899;stroke:var(--sand);stroke-width:1.6;overflow:visible}.pips .on{fill:var(--flame);stroke:#fff0cf;filter:drop-shadow(0 0 6px #ff9a3d)}

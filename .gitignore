@@ -1,0 +1,9 @@
+node_modules/
+logs/
+.vercel/
+.env*
+*.mp4
+# Kept on this computer: the paper draft, reading notes and the summary of other people's games
+/paper/
+/research/
+*.pdf
