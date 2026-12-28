@@ -38,10 +38,10 @@ function build(i, cell) { if (cache[i]) return cache[i];
   return cache[i] = { g, P, sun: new THREE.Vector2(P[11].x * 0.5 + P[16].x * 0.5, 0.42) }; }
 const C2 = V(), UP = new THREE.Vector3(0, 1, 0);
 export class GodHand extends THREE.Group {
-  constructor(i) { super(); this.i = i; const { g, P, sun } = build(i, innerWidth < 700 ? 0.12 : 0.085); this.rest = P; this.now = P.map(p => p.clone()); this.fresh = true; this.glow = { value: 0 }; this.warn = { value: 0 };
-    const m = new THREE.MeshPhongMaterial({ vertexColors: true, specular: '#5a4032', shininess: 22, emissive: '#3a1c0c' }); m.onBeforeCompile = s => { Object.assign(s.uniforms, { uGlow: this.glow, uWarn: this.warn, uT: time, uSun: { value: sun } });
+  constructor(i) { super(); this.i = i; const { g, P, sun } = build(i, innerWidth < 700 ? 0.12 : 0.085); this.rest = P; this.now = P.map(p => p.clone()); this.fresh = true; this.glow = { value: 0 }; this.warn = { value: 0 }; this.lent = { value: 0 };
+    const m = new THREE.MeshPhongMaterial({ vertexColors: true, specular: '#5a4032', shininess: 22, emissive: '#3a1c0c' }); m.onBeforeCompile = s => { Object.assign(s.uniforms, { uGlow: this.glow, uWarn: this.warn, uLent: this.lent, uT: time, uSun: { value: sun } });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aU;varying float vU2;varying vec3 vR,vRN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvU2=aU;vR=position;vRN=normal;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vU2;varying vec3 vR,vRN;uniform float uGlow,uWarn,uT;uniform vec2 uSun;').replace('#include <opaque_fragment>', `
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vU2;varying vec3 vR,vRN;uniform float uGlow,uWarn,uT,uLent;uniform vec2 uSun;').replace('#include <opaque_fragment>', `
         vec2 q=vR.xz-uSun;float r=length(q),a=atan(q.y,q.x),px=fwidth(r)*1.2+.004;
         #define LN(d,w) (1.-smoothstep(w,w+px,abs(d)))
         float rays=LN(abs(fract(a/6.2832*16.+.5)-.5)*r*.39,.012+.02*smoothstep(.62,.4,r))*smoothstep(.36,.37,r)*(1.-smoothstep(mod(floor(a/6.2832*16.+.5),2.)>.5?.47:.58,mod(floor(a/6.2832*16.+.5),2.)>.5?.48:.59,r));
@@ -49,6 +49,7 @@ export class GodHand extends THREE.Group {
         float ux=fwidth(vU2)*1.2+.004;float band=max(1.-smoothstep(.03,.03+ux,abs(vU2-.46)),max(1.-smoothstep(.009,.009+ux,abs(vU2-.38)),1.-smoothstep(.009,.009+ux,abs(vU2-.54))));gold=max(gold,band);
         float rim=pow(1.-abs(dot(normalize(vNormal),normalize(vViewPosition))),3.);vec3 hot=mix(vec3(1.,.66,.2),vec3(1.,.16,.05),uWarn);
         outgoingLight=mix(outgoingLight,outgoingLight*vec3(1.05,.62,.2)*.75+vec3(.32,.17,.03),gold);outgoingLight+=hot*gold*uGlow*(.75+.2*sin(uT*7.))+mix(vec3(1.,.55,.2),hot,uGlow*.6)*rim*(.3+.35*uGlow)+vec3(.5,.02,.0)*uWarn*.25;
+        float grey=dot(outgoingLight,vec3(.3,.59,.11));outgoingLight=mix(outgoingLight,vec3(grey)*vec3(.55,.95,1.05)+vec3(.12,.75,.8)*(gold*.55*(.8+.2*sin(uT*3.))+rim*.6),uLent); // a lent hand turns pale, with sea-green marks
         #include <opaque_fragment>`); };
     const bones = [...Array(ROOT + 1)].map(() => new THREE.Bone()); this.skin = new THREE.SkinnedMesh(g, m); this.skin.bindMode = 'detached'; this.skin.bind(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), new THREE.Matrix4()); this.skin.frustumCulled = false; this.skin.castShadow = this.skin.receiveShadow = true; this.bones = bones; this.add(this.skin);
     // sleeve: folded cloth with gold hems

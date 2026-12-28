@@ -66,6 +66,17 @@ Each night has three stars: dawn came, nobody was left behind, the god lived. Th
 
 In the lobby, pinch and drag moves the island onto the table.
 
+## The lent hand
+
+About 12 seconds into the run, the temple asks the god for a hand.
+
+1. **Give.** The god holds an open hand over the temple. If they don't choose within 9 seconds, the temple takes one. The hand goes to a player picked at random, villager or Shadow. People are picked more often than computer players.
+2. **Play it.** Only that player's phone says so. They fly the hand with the same stick and three buttons: Grab, Shield (Bridge over deep water) and Slap. Grab becomes Raise in a storm, which takes both hands. The computer walks their villager meanwhile, so nobody goes missing. Keep phones tilted away from each other, because the holder sees the island from above.
+3. **Take it back.** A god who doubts the holder pinches the lent hand and drags it over the temple for a second. Five seconds later the temple asks again, and the hand goes to someone who has not had it. This works three times a round.
+4. **Guess.** Before the Judgment everyone, the god included, names who had the hand last. The holder picks someone too, and can bluff. If the god is wrong, their pulls count half at the Judgment.
+
+Turn it off with "The god lends one hand to a secret player" in the lobby. It needs at least three villagers and Shadows in total. The numbers start with `lend`, `take` and `guess` in `R` in `public/sim.js`. The server log records who held the hand, every guess and the answer.
+
 ## Storms and offerings
 
 Lighting every flame never ends the round. It brings the flood, and the village must then hold out for 40 seconds until dawn. The wind blows one flame out along the way, and the clock stops until it is lit again.

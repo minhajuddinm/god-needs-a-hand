@@ -5,6 +5,7 @@ const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const to = (a, b) => { const l = d2(a, b) || 1; return { mx: (b.x - a.x) / l, mz: (b.z - a.z) / l }; };
 export function drive(sim, a, dt) {
   if (sim.phase === 'judge') { const e = R.judge - sim.left, n = Math.floor(e / R.beat); if (e < 0) { a.botBeat = -1; a.botLag = 0.2; return; } if (n > a.botBeat && e - n * R.beat > a.botLag) { a.botBeat = n; a.botLag = Math.random() * 0.36; sim.pull(a.id, a.left > a.saved || (a.origin === 'shadow') ? -1 : 1); } return; }
+  if (sim.phase === 'guess') { if (!a.guess && sim.left < R.reveal + R.guess - 4 - a.person % 4) { const o = sim.suspects().filter(i => i !== a.id); sim.guess(a.id, a.id !== sim.lend.id && Math.random() < 0.35 ? sim.lend.id : o[Math.floor(Math.random() * o.length)]); } return; }
   if (a.state === 'shadow') {
     const c = sim.actors.filter(b => b.state === 'run').sort((p, q) => d2(a, p) - (p.flame ? 3 : 0) - d2(a, q) + (q.flame ? 3 : 0))[0];
     if (!c) return sim.input(a.id, {}); const m = to(a, c); if (a.rest > 0) { m.mx *= -0.4; m.mz *= -0.4; }
@@ -32,6 +33,17 @@ export function drive(sim, a, dt) {
   if (sim.depth(nx, nz) > R.deep - 0.05 && sim.depth(a.x, a.z) < R.deep) { m = { mx: 0, mz: 0 }; a.waiting = true; }
   sim.input(a.id, { ...m, act });
 }
+// A computer player with the god's hand. A villager helps. A Shadow helps now and then, so it is not obvious.
+export function driveHand(sim, a, dt) {
+  const L = sim.lend, bad = a.state === 'shadow'; if ((L.moodT = (L.moodT || 0) - dt) <= 0) { L.moodT = 7; L.nasty = bad && Math.random() < 0.65; }
+  const go = (t, mode) => { const l = Math.hypot(t.x - L.x, t.z - L.z), k = Math.min(1, l / 1.2) / (l || 1) * 0.85; sim.steer(a.id, { mx: (t.x - L.x) * k, mz: (t.z - L.z) * k, mode }); return l; };
+  const held = sim.actors.find(b => b.state === 'held' && b.hand === L.i); L.wait = Math.max(0, (L.wait || 0) - dt);
+  if (sim.storm && !L.nasty && sim.storm.left < R.stormWarn - 1.2) return go({ x: 0, z: 3 }, 'up');
+  if (held) { const r = Math.hypot(held.x, held.z) || 1, k = L.nasty ? 12.4 / r : 4.6 / r; if (go({ x: held.x * k, z: held.z * k }, 'pinch') < 0.8) { L.wait = L.nasty ? 5 : 0.6; sim.steer(a.id, {}); } return; }
+  const list = sim.actors.filter(b => L.nasty ? b.state === 'run' && b.id !== a.id && !(b.immune > 0) : b.state === 'down' && b.down < R.downTime - 0.8 || b.waiting && b.state === 'run').sort((p, q) => (L.nasty ? !!q.flame - !!p.flame : 0) || d2(p, L) - d2(q, L)), t = !L.wait && !sim.grip[L.i].rest && list[0];
+  if (!t) { const w = sim.time * 0.5; return go({ x: Math.cos(w) * 5, z: Math.sin(w) * 5 }, 'open'); }
+  if (go(t, d2(t, L) < 1.1 ? 'pinch' : 'open') < 1.1 && L.y - sim.surface(L.x, L.z) < 2) L.wait = 0.5;
+}
 const loud = a => a.shout > 0 && !a.bot ? 1 : 0; // only people's shouts steer the computer god
 // skill: how fast hands travel, in units per second. Also returns what it is doing for display.
 export function makeAutoGod({ skill = 9, react = 0.7, ferry = true } = {}) {
@@ -40,7 +52,9 @@ export function makeAutoGod({ skill = 9, react = 0.7, ferry = true } = {}) {
   return (sim, dt, joints) => {
     const taken = new Set(); seenStorm = sim.storm ? seenStorm + dt : 0; const brace = seenStorm > react && !sim.actors.some(a => a.state === 'held');
     if (zap && ((zap.t += dt) > 5 || !sim.playing())) zap = null; const spot = sim.playing() && sim.bolts > 0 && !sim.storm && sim.actors.find(a => a.state === 'shadow' && a.mark > 0); if (!zap && spot && !sim.actors.some(a => a.state === 'down')) zap = { x: spot.x, z: spot.z, t: 0 };
-    hands.forEach((h, i) => {
+    const L = sim.lend && sim.lend.on ? sim.lend : null, doubt = L && L.harm >= 3 && sim.past.length < R.takes && !brace && !sim.actors.some(a => a.state === 'down'); // enough damage: take the lent hand back
+    hands.forEach((h, i) => { if (L && L.i === i) return;
+      if (doubt && (L.by === i || !sim.actors.some(a => a.state === 'held' && a.hand === i))) { const t = L.by === i ? { x: 0, y: 7, z: 0 } : L, x = t.x - h.x, y = t.y - h.y, z = t.z - h.z, l = Math.hypot(x, y, z) || 1, s = Math.min(l, skill * 1.4 * dt); h.x += x / l * s; h.y += y / l * s; h.z += z / l * s; h.mode = L.by === i ? 'pinch' : l < 1.6 && !(L.free > 0) && h.mode !== 'pinch' ? 'pinch' : 'open'; return sim.setHand(i, { x: h.x, y: h.y, z: h.z, dir: h.dir, mode: h.mode, joints: joints ? joints(h, i) : null }); }
       if (brace || (zap && i === 1)) { const t = brace ? { x: i ? 5 : -5, y: 9.5, z: 3 } : { x: zap.x, y: 9, z: zap.z }, l = Math.hypot(t.x - h.x, t.y - h.y, t.z - h.z) || 1, s = Math.min(l, skill * 1.5 * dt); h.x += (t.x - h.x) / l * s; h.y += (t.y - h.y) / l * s; h.z += (t.z - h.z) / l * s;
         if (brace) h.mode = 'open'; else if (sim.grip[1].bolt && l < 0.3) { h.mode = 'open'; zap = null; } else h.mode = h.y > R.up + 0.3 ? 'pinch' : 'open'; return sim.setHand(i, { x: h.x, y: h.y, z: h.z, dir: h.dir, mode: h.mode, joints: joints ? joints(h, i) : null }); }
       const held = sim.actors.find(a => a.state === 'held' && a.hand === i); let t = { x: i ? 6 : -6, y: 6, z: 4 }; h.wait -= dt;

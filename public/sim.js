@@ -1,5 +1,5 @@
 // God Needs a Hand: all rules. Runs on the server; no rendering, no network.
-import { height, KNOLLS, RADIUS, TEMPLE_R, SACRED_R, setMap } from './terrain.js';
+import { poseHand } from './hands.js'; import { height, KNOLLS, RADIUS, TEMPLE_R, SACRED_R, setMap } from './terrain.js';
 export const R = {
   learn: 25, count: 3, run: 60, flood: 120, judgeIntro: 6, judge: 28, result: 34,
   walk: 1.7, carry: 1.3, wade: 0.7, shadow: 1.75, turned: 1.45,
@@ -21,6 +21,8 @@ export const R = {
   flameEvery: 15, maxFlames: 3,
   fogClear: 10, fogHide: 0.3, fogSweep: 10, fogR: 3.6, // fog: an open hand moving faster than this clears a patch, which closes again over fogClear seconds
   fireFirst: 12, fireEvery: 8, fireWarn: 2.8, fireR: 1.8, fireDaze: 2, // burning rocks: a shield stops one
+  lendAt: 12, lendAsk: 9, lendHold: 0.8, lendSpeed: 11, lendCarry: 6.5, catchHand: 2.2, lendFree: 1.5, takeHold: 1, takeGap: 5, takes: 3, harmFor: 5, // the lent hand: the temple asks at lendAt, and takes a hand if none is offered within lendAsk
+  guess: 30, reveal: 7, guessSoon: 2.5, oneHand: 0.5, // naming the holder, then the answer; a god who guesses wrong pulls with one hand at Judgment
   waveFirst: 38, waveEvery: 18, waveWarn: 3, waveHalf: 1.9
 };
 // The five nights. Each adds one thing to learn; `look` picks the colours.
@@ -32,7 +34,10 @@ export const LEVELS = [
   { name: 'Fire night', line: 'Burning rocks fall from the sky, on top of storms and tricks.', map: 'whole', look: 'fire', fire: true, storms: true, tricks: true, big: true, bolts: true }
 ];
 // Seconds left on the clock: until dawn while every flame burns, otherwise until the sea wins.
-export const clock = s => Math.max(0, Math.ceil(s.vg != null ? Math.min(s.vg, s.left) : s.left));
+export const clock = s => Math.max(0, Math.ceil(s.vg != null ? Math.min(s.vg, s.left) : s.ph === 'guess' ? s.left - R.reveal : s.left));
+// Where everyone stands while the holder is named: open sand between two hills, clear on every map. at(r, up) is a point on the line from the temple through the middle.
+export const LINE = { r: 9.4, c: Math.cos(1.257), s: Math.sin(1.257), at: (r, up) => [LINE.c * r, up, LINE.s * r] };
+export const handWork = l => { const t = [l.sv && `saved ${l.sv}`, l.li && `carried ${l.li}`, l.hm && `put ${l.hm} in danger`, l.st && `missed ${l.st} ${l.st === 1 ? 'storm' : 'storms'}`].filter(Boolean); return t.length ? `The lent hand ${t.join(', ')}.` : 'The lent hand saved nobody.'; }; // clues for the guess
 export const STARS = ['Dawn came', 'Nobody left behind', 'The god lived'], starsFor = o => [!!o.dawn, o.left === 0, !!o.god];
 export const FOG = []; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const x = (i + (j % 2 ? 0.25 : -0.25)) * 3.1, z = j * 3.1, r = Math.hypot(x, z); if (r < 13.6 && r > 3.2) FOG.push({ x, z }); } // patches of fog; the temple stays clear
 // Offerings: each flame lit gives the god something for the rest of the round.
@@ -61,14 +66,15 @@ const tune = (v, s) => ({ need: v === 1 ? 4 : v === 2 && s ? 4 : 5, flameEvery: 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // What each viewer is told. The god hears a fake call as a real one, and never hears about disguises.
+const PRIVATE = ['holder', 'guess']; // for the log only: nobody playing may hear these
 const SECRET = ['setup', 'disguise', 'unmasked', 'accused'];
-export function heard(ev, viewer) { return viewer !== 'god' ? ev : ev.flatMap(e => SECRET.includes(e.type) ? [] : e.type === 'fake' ? [{ type: 'down', t: e.t, phase: e.phase, id: e.fake, cause: 'shadow', others: 0 }, { type: 'shout', t: e.t, phase: e.phase, id: e.fake, down: true }] : e.type === 'tricked' ? [{ ...e, by: undefined }] : [e]); }
+export function heard(all, viewer) { const ev = all.filter(e => !PRIVATE.includes(e.type)); return viewer !== 'god' ? ev : ev.flatMap(e => SECRET.includes(e.type) ? [] : e.type === 'fake' ? [{ type: 'down', t: e.t, phase: e.phase, id: e.fake, cause: 'shadow', others: 0 }, { type: 'shout', t: e.t, phase: e.phase, id: e.fake, down: true }] : e.type === 'tricked' ? [{ ...e, by: undefined }] : [e]); }
 
 export class Sim {
   // gated: practice has no clock. It ends when every person, and the god if someone plays it, says they are ready.
-  constructor({ rand = Math.random, gated = false, level = 1 } = {}) { this.rand = rand; this.setLevel(level); this.gated = gated; this.godHere = false; this.godReady = false; this.actors = []; this.phase = 'lobby'; this.left = 0; this.events = []; this.hands = [null, null]; this.clear(); }
+  constructor({ rand = Math.random, gated = false, level = 1, lending = false } = {}) { this.rand = rand; this.lending = lending; this.setLevel(level); this.gated = gated; this.godHere = false; this.godReady = false; this.actors = []; this.phase = 'lobby'; this.left = 0; this.events = []; this.hands = [null, null]; this.clear(); }
   setLevel(n) { this.level = Math.max(0, Math.min(LEVELS.length - 1, Math.floor(n) || 0)); this.lv = LEVELS[this.level]; setMap(this.lv.map); this.fog = this.lv.fog ? FOG.map(() => 0) : null; }
-  clear() { this.fog = this.lv.fog ? FOG.map(() => 0) : null; this.swept = false; this.rocks = []; this.nextFire = R.fireFirst; this.time = 0; this.sea = 0; this.flames = []; this.lit = 0; this.need = 5; this.flameEvery = R.flameEvery; this.waveEvery = R.waveEvery; this.rise = 0.6; this.vigil = R.vigil; this.nextGust = R.gust; this.lost = false; this.nextFlame = 3; this.nextWave = R.waveFirst; this.wave = null; this.tug = 0; this.calls = []; this.outcome = null; this.grip = [{}, {}]; this.big = []; this.flameN = 0; this.storm = null; this.nextStorm = R.stormFirst; this.brace = 0; this.bolts = this.boltCap = this.lv.bolts ? 1 : 0; this.boltT = R.boltEvery; this.want = null; this.drillT = 0; this.fake = null; this.fakes = 0; }
+  clear() { this.lend = null; this.lendT = R.lendAt; this.past = []; this.ask = null; this.offer = [0, 0]; this.godGuess = null; this.shown = false; this.fog = this.lv.fog ? FOG.map(() => 0) : null; this.swept = false; this.rocks = []; this.nextFire = R.fireFirst; this.time = 0; this.sea = 0; this.flames = []; this.lit = 0; this.need = 5; this.flameEvery = R.flameEvery; this.waveEvery = R.waveEvery; this.rise = 0.6; this.vigil = R.vigil; this.nextGust = R.gust; this.lost = false; this.nextFlame = 3; this.nextWave = R.waveFirst; this.wave = null; this.tug = 0; this.calls = []; this.outcome = null; this.grip = [{}, {}]; this.big = []; this.flameN = 0; this.storm = null; this.nextStorm = R.stormFirst; this.brace = 0; this.bolts = this.boltCap = this.lv.bolts ? 1 : 0; this.boltT = R.boltEvery; this.want = null; this.drillT = 0; this.fake = null; this.fakes = 0; }
   emit(type, d = {}) { this.events.push({ type, t: +this.time.toFixed(2), phase: this.phase, ...d }); }
   drain() { const e = this.events; this.events = []; return e; }
 
@@ -86,10 +92,11 @@ export class Sim {
   }
   go(phase) {
     if (phase !== 'flood') this.fake = null; if (phase !== 'flood') for (const a of this.actors) a.hide = a.hideRest = a.fakeRest = a.hop = a.hopRest = a.zoom = 0;
-    this.phase = phase; this.left = { learn: R.learn, run: R.run, flood: R.flood, judge: R.judgeIntro + R.judge, result: R.result, lobby: 0 }[phase];
+    if (phase === 'guess') this.gather();
+    this.phase = phase; this.left = { guess: R.guess + R.reveal, learn: R.learn, run: R.run, flood: R.flood, judge: R.judgeIntro + R.judge, result: R.result, lobby: 0 }[phase];
     if (phase === 'run') { this.flames = []; this.bolts = this.boltCap = this.lv.bolts ? 1 : 0; this.boltT = R.boltEvery; this.storm = this.want = null; if (this.fog) this.fog.fill(0); this.rocks = []; this.brace = 0; for (const g of this.grip) g.bolt = false; for (const a of this.actors) { a.flame = false; a.mark = a.pointRest = 0; } } // nothing done in practice counts
     if (phase === 'judge') {
-      this.hands = [null, null]; this.wave = this.storm = null; this.rocks = []; for (const g of this.grip) g.bolt = false;
+      if (this.lend) this.lend.on = false; this.hands = [null, null]; this.wave = this.storm = null; this.rocks = []; for (const g of this.grip) g.bolt = false;
       for (const a of this.actors) { if (a.state === 'held' || a.state === 'down') a.state = 'run'; a.hand = -1; a.flame = false; a.side = 0; a.taps = 0; a.stun = 0; a.pullRest = a.heave = 0; } this.beatN = -1; this.godRest = this.godHeave = 0;
     }
     this.emit('phase', { to: phase });
@@ -139,10 +146,11 @@ export class Sim {
   onBeat() { const d = (R.judge - this.left) % R.beat; return d <= R.late || R.beat - d <= R.early; }
   pull(id, side) { const a = this.actor(id); if (this.phase !== 'judge' || !a || this.left > R.judge) return;
     a.side = side > 0 ? 1 : -1; if (a.pullRest > 0) return; const on = this.onBeat(); a.pullRest = R.pullRest; a.heave = 0.35; a.taps += a.side; this.tug += a.side * (on ? 1 : R.offBeat) / (this.actors.length * R.pulls); this.emit('pull', { id, side: a.side, on }); }
-  godPull() { if (this.phase !== 'judge' || this.left > R.judge || this.godRest > 0) return; const on = this.onBeat(); this.godRest = R.pullRest; this.tug += R.godShare * (on ? 1 : R.offBeat) / (this.actors.length * R.pulls); this.emit('pull', { id: 'god', side: 1, on }); }
+  godPull() { if (this.phase !== 'judge' || this.left > R.judge || this.godRest > 0) return; const on = this.onBeat(); this.godRest = R.pullRest; this.tug += R.godShare * (this.lend && this.godGuess !== this.lend.id ? R.oneHand : 1) * (on ? 1 : R.offBeat) / (this.actors.length * R.pulls); this.emit('pull', { id: 'god', side: 1, on }); }
 
   // hand: { x, y, z, dir, mode: 'open' | 'pinch' | 'cup' | 'flat', joints }
-  setHand(i, h) { // the tracked point moves from palm to fingertips on a pinch; clearing prev keeps that jump from counting as speed
+  setHand(i, h) { if (this.lend && this.lend.on && this.lend.i === i) return; this.putHand(i, h); } // a lent hand no longer answers to the god
+  putHand(i, h) { // the tracked point moves from palm to fingertips on a pinch; clearing prev keeps that jump from counting as speed
     if (this.phase === 'judge' || this.phase === 'result') { this.hands[i] = null; return; }
     const old = this.hands[i];
     if (h && old) { h.vy = old.vy; h.speed = old.speed; h.slapRest = old.slapRest; h.prev = old.prev; h.was = old.was; h.fast = old.fast; h.ask = old.ask; if ((old.mode === 'pinch') !== (h.mode === 'pinch')) h.prev = null; } else if (h) { h.vy = 0; h.speed = 0; h.slapRest = 0; h.was = 'open'; h.fast = 0; h.ask = 0; }
@@ -161,22 +169,78 @@ export class Sim {
   inWave(a) { // the temple hill is safe
     if (Math.hypot(a.x, a.z) < SACRED_R) return false; const d = Math.atan2(a.z, a.x) - this.wave.dir; return Math.cos(d) > Math.cos(R.waveHalf);
   }
+  // The lent hand. The god gives one hand to a player picked at random and never learns who; the computer walks that player's body meanwhile.
+  holds(id) { return !!this.lend && this.lend.id === id && this.lend.on && this.playing(); }
+  end() { this.go(this.lend ? 'guess' : 'judge'); }
+  stepAsk(dt) {
+    if (!this.lending || (this.lend && this.lend.on) || this.actors.length < 3) return;
+    if (this.ask === null) { if ((this.lendT -= dt) > 0 || this.storm) return; this.ask = R.lendAsk; return this.emit('lend-ask'); }
+    this.ask -= dt; this.offer = this.hands.map((h, i) => h && h.mode !== 'pinch' && Math.hypot(h.x, h.z) < SACRED_R && this.gap(h) < 6 ? this.offer[i] + dt : 0);
+    const i = this.offer.findIndex(t => t > R.lendHold); if (i >= 0) return this.give(i, true);
+    if (this.ask <= 0) this.give(this.actors.some(a => a.state === 'held' && a.hand === 0) ? 1 : 0, false);
+  }
+  give(i, offered, id = null) {
+    const held = this.actors.find(a => a.state === 'held' && a.hand === i); if (held) this.release(held, i, 'lent'); const g = this.grip[i]; if (g.bolt) { g.bolt = false; this.bolts++; } g.rest = 0;
+    if (!id) { const fresh = this.actors.filter(a => !this.past.includes(a.id)), last = this.past.at(-1), pot = (fresh.length ? fresh : this.actors.filter(a => a.id !== last)).flatMap(a => Array(a.bot ? 1 : 3).fill(a.id)); id = pot[Math.floor(this.rand() * pot.length)]; } // people are picked more often than computer players
+    const h = this.hands[i], a = this.actor(id); this.ask = null; this.offer = [0, 0];
+    this.lend = { i, id, on: true, x: h ? h.x : 0, y: h ? h.y : 7, z: h ? h.z : 0, dir: -Math.PI / 2, mx: 0, mz: 0, mode: 'open', slap: 0, by: null, free: 0, saved: 0, lifts: 0, storms: 0, harm: 0, take: 0 };
+    this.emit('lent', { hand: i, offered, again: this.past.length }); this.emit('holder', { id, origin: a.origin, bot: a.bot });
+  }
+  // A god who doubts the holder drags the lent hand to the temple. The temple soon asks again, and passes it to someone who has not had it.
+  takeBack() { const L = this.lend; L.on = false; L.by = null; this.past.push(L.id); this.grip[L.i].rest = 0; this.lendT = R.takeGap; this.emit('taken-back', { hand: L.i }); }
+  // The holder's controls. mode: 'open' | 'pinch' | 'cup' | 'flat' | 'up' | 'slap'
+  steer(id, { mx = 0, mz = 0, mode = 'open' } = {}) { if (!this.holds(id)) return; const L = this.lend, l = Math.max(1, Math.hypot(mx, mz)); L.mx = mx / l; L.mz = mz / l; if (mode === 'slap' && L.mode !== 'slap' && L.slap <= 0) L.slap = 0.5; L.mode = mode; }
+  stepLend(dt) {
+    const L = this.lend; if (!L || !L.on) return; const own = this.hands[1 - L.i], carrying = this.actors.some(a => a.state === 'held' && a.hand === L.i), near = (v, to, k) => v + Math.max(-k * dt, Math.min(k * dt, to - v)); L.slap = Math.max(0, L.slap - dt); L.free = Math.max(0, L.free - dt);
+    let mode = L.mode === 'up' || L.mode === 'slap' ? 'flat' : L.mode;
+    if (L.by !== null && own) { mode = 'open'; L.x = near(L.x, own.x, 30); L.y = near(L.y, own.y + 0.4, 30); L.z = near(L.z, own.z, 30); }
+    else { const v = carrying ? R.lendCarry : R.lendSpeed; L.x += L.mx * v * dt; L.z += L.mz * v * dt; const r = Math.hypot(L.x, L.z); if (r > 14) { L.x *= 14 / r; L.z *= 14 / r; }
+      const s = this.surface(L.x, L.z), five = this.actors.some(a => a.hop > 0 && a.state === 'run' && Math.hypot(a.x - L.x, a.z - L.z) < 1.5), y = L.slap > 0.24 ? s + 6 : L.slap > 0 ? s + 0.6 : L.mode === 'up' ? R.up + 1.6 : mode === 'pinch' ? s + (carrying ? 2.6 : 1) : mode === 'open' ? s + (five ? 1.4 : 3) : s + 1.2; L.y = near(L.y, y, L.slap > 0 && L.slap <= 0.24 ? 34 : 22); }
+    const want = mode === 'flat' && L.mode === 'flat' ? Math.atan2(-L.z, -L.x) : -Math.PI / 2, q = Math.atan2(Math.sin(want - L.dir), Math.cos(want - L.dir)); L.dir += q * Math.min(1, dt * 10); // a bridge always points at the temple
+    this.putHand(L.i, { x: L.x, y: L.y, z: L.z, dir: L.dir, mode, joints: poseHand(L.i, L, -L.dir - Math.PI / 2, mode) });
+  }
+  // The god can grab the lent hand and hold it down, for as long as a grip lasts.
+  stepCatch(h, g, i, dt, held) {
+    const L = this.lend; if (!L || !L.on || i === L.i) return false;
+    if (L.by === i) { g.off = h && h.mode === 'pinch' ? 0 : (g.off || 0) + dt; g.time -= dt; if (g.off <= R.letGo && g.time > 0) { L.take = this.past.length < R.takes && Math.hypot(L.x, L.z) < SACRED_R ? L.take + dt : 0; if (L.take > R.takeHold) { this.tire(g, 0.5); this.takeBack(); } return true; } L.take = 0; L.by = null; L.free = R.lendFree; this.tire(g, R.gripRest); this.emit('hand-free'); return true; }
+    if (!h || !(h.ask > 0) || held || g.rest || L.free > 0 || Math.hypot(h.x - L.x, h.y - L.y, h.z - L.z) > R.catchHand) return false;
+    if (this.actors.some(a => a.state === 'down' && dist(a, h) < Math.hypot(h.x - L.x, h.z - L.z))) return false; // someone fallen comes first
+    L.by = i; h.ask = 0; g.off = 0; g.time = g.max = this.power().grip; this.emit('hand-caught', { hand: L.i }); return true;
+  }
+  // Before the Judgment everyone stands in front of the god and names who had the hand.
+  suspects() { return this.actors.map(a => a.id); }
+  gather() { this.sea = 0.2; this.wave = this.storm = this.fake = null; this.rocks = []; this.flames = []; if (this.fog) this.fog = this.fog.map(() => 1); const n = this.actors.length; this.hands = [null, null]; if (this.lend) { this.lend.on = true; this.lend.by = null; } for (const g of this.grip) { g.bolt = false; g.rest = 0; }
+    this.actors.forEach((a, i) => { if (a.state === 'held' || a.state === 'down') a.state = 'run'; const t = (i - (n - 1) / 2) * Math.min(1.25, 6 / n); a.x = LINE.c * LINE.r - LINE.s * t; a.z = LINE.s * LINE.r + LINE.c * t; a.y = this.surface(a.x, a.z); a.face = 1.257; a.hand = -1; a.flame = false; a.stun = a.mark = a.shout = a.dash = 0; a.guess = null; }); }
+  guess(id, who) { if (this.phase !== 'guess' || this.shown || id === who || !this.actor(who)) return; if (id === 'god') this.godGuess = who; else { const a = this.actor(id); if (!a) return; a.guess = who; } this.emit('guess', { id, who }); }
+  guessed() { const p = this.actors.filter(a => !a.bot).map(a => a.guess); if (this.godHere) p.push(this.godGuess); return [p.filter(Boolean).length, p.length]; }
+  stepGuess(dt) {
+    const L = this.lend; if (!this.shown) {
+      this.hands.forEach((h, i) => { if (!h) return; h.ask = h.mode !== 'pinch' ? 0 : h.was !== 'pinch' ? R.grabFor : Math.max(0, h.ask - dt); h.was = h.mode; if (h.ask > 0 && i !== L.i) { const c = this.actors.filter(a => dist(a, h) < R.grabR).sort((a, b) => dist(a, h) - dist(b, h))[0]; if (c) { h.ask = 0; if (c.id !== this.godGuess) this.guess('god', c.id); } } });
+      if (!this.godHere && !this.godGuess && this.left < R.reveal + R.guess - 5) { const s = this.suspects(); this.guess('god', s[Math.floor(this.rand() * s.length)]); }
+      const [n, all] = this.guessed(); if (n >= all && this.left < R.reveal + R.guess - 6) this.left = Math.min(this.left, R.reveal + R.guessSoon);
+      if (this.left <= R.reveal) { this.shown = true; const v = this.votes(); this.emit('reveal', { id: L.id, god: this.godGuess === L.id, right: v.right, of: v.of }); }
+    }
+    if (this.shown) { const a = this.actor(L.id), k = Math.min(1, dt * 3), y = this.surface(a.x, a.z) + 2.5; if (!this.hands[L.i]) Object.assign(L, { x: 0, y: 8, z: 0 }); L.x += (a.x - LINE.c * 1.1 - L.x) * k; L.y += (y - L.y) * k; L.z += (a.z - LINE.s * 1.1 - L.z) * k; this.putHand(L.i, { x: L.x, y: L.y, z: L.z, dir: 1.257, mode: 'open', joints: poseHand(L.i, L, -1.257 - Math.PI / 2, 'open') }); } // the hand comes from behind, so its fingers point at the holder
+  }
+  // The holder's own answer is left out: they know.
+  votes() { const L = this.lend, v = this.actors.filter(a => a.id !== L.id && a.guess); return { right: v.filter(a => a.guess === L.id).length, of: v.length }; }
   playing() { return this.phase === 'run' || this.phase === 'flood'; }
 
   step(dt) {
     if (this.phase === 'lobby') return;
     dt = Math.min(dt, 0.1); this.time += dt; if (this.waiting() && this.left > 0) this.left = R.count; else this.left -= dt;
-    if (this.phase === 'judge') this.stepJudge(dt);
+    if (this.phase === 'judge') this.stepJudge(dt); else if (this.phase === 'guess') this.stepGuess(dt);
     else if (this.phase !== 'result') { if (this.fog) this.fog = this.fog.map(k => Math.max(0, k - dt / R.fogClear)); if (this.fake) { this.fake.y = this.surface(this.fake.x, this.fake.z) - 0.25; if ((this.fake.left -= dt) <= 0) { this.emit('fake-gone', { x: +this.fake.x.toFixed(1), z: +this.fake.z.toFixed(1) }); this.fake = null; } } this.stepHands(dt); for (const a of this.actors) this.stepActor(a, dt); if (this.playing()) this.stepWorld(dt); else this.stepDrill(dt); }
     if (this.left > 0) return;
     if (this.phase === 'learn') this.go('run');
     else if (this.phase === 'run') this.go('flood');
-    else if (this.phase === 'flood') this.go('judge');
+    else if (this.phase === 'flood') this.end(); else if (this.phase === 'guess') this.go('judge');
     else if (this.phase === 'judge') this.finish();
     else if (this.phase === 'result') { this.go('lobby'); this.actors = []; this.clear(); }
   }
   stepWorld(dt) {
     this.sea = this.phase === 'run' ? 0.2 * (1 - this.left / R.run) : Math.min(1.5, 0.2 + 1.3 * (1 - this.left / R.flood) / this.rise);
+    this.stepAsk(dt);
     this.nextFlame -= dt;
     if (this.nextFlame <= 0) {
       this.nextFlame = this.flameEvery;
@@ -193,10 +257,10 @@ export class Sim {
       const hit = this.actors.filter(a => a.state === 'run' && this.inWave(a) && !this.bridged(a.x, a.z) && !this.shielded(a));
       this.wave = null; this.emit('wave', { hit: hit.length }); for (const a of hit) this.fall(a, 'wave');
     }
-    if (!this.actors.some(a => a.state !== 'shadow')) { this.lost = true; this.emit('all-lost'); return this.go('judge'); }
+    if (!this.actors.some(a => a.state !== 'shadow')) { this.lost = true; this.emit('all-lost'); return this.end(); }
     if (this.lit >= this.need) { // lighting them all brings the flood, never the end: the village must hold out until dawn
       if (this.phase === 'run') { this.emit('all-lit'); return this.go('flood'); }
-      if ((this.vigil -= dt) <= 0) { this.emit('dawn'); return this.go('judge'); }
+      if ((this.vigil -= dt) <= 0) { this.emit('dawn'); return this.end(); }
       if ((this.nextGust -= dt) <= 0) { this.nextGust = R.gust; this.lit--; this.nextFlame = Math.min(this.nextFlame, 1); this.emit('blown', { lit: this.lit }); }
     }
   }
@@ -223,6 +287,7 @@ export class Sim {
     if (this.brace >= R.stormPush) { this.storm = null; this.brace = 0; return this.emit('storm-held'); }
     if ((this.storm.left -= dt) > 0) return;
     const hit = this.actors.filter(a => a.state === 'run' && Math.hypot(a.x, a.z) > SACRED_R && !this.bridged(a.x, a.z) && !this.shielded(a));
+    if (this.lend && this.lend.on && this.lend.y < R.up) this.lend.storms++;
     this.storm = null; this.brace = 0; this.emit('storm', { hit: hit.length }); for (const a of hit) this.fall(a, 'storm');
   }
   // Lightning: pinch the sky to take the bolt, move over a spot, open the hand. True while this hand is busy with it.
@@ -238,11 +303,13 @@ export class Sim {
     if (g.sky > R.boltTake) { g.bolt = true; g.gone = 0; g.bx = h.x; g.bz = h.z; this.bolts--; this.emit('bolt-taken', { hand: i }); return true; } return false;
   }
   stepHands(dt) {
+    this.stepLend(dt);
     const up = this.hands.every(h => h && h.mode !== 'pinch' && h.y > R.up) && !this.actors.some(a => a.state === 'held');
     this.brace = up && (this.storm || this.phase === 'learn') ? Math.min(R.stormPush, this.brace + dt) : Math.max(0, this.brace - dt * 0.5);
     this.hands.forEach((h, i) => {
       const g = this.grip[i]; g.rest = Math.max(0, (g.rest || 0) - dt);
-      const held = this.actors.find(a => a.state === 'held' && a.hand === i), busy = this.stepBolt(h, g, i, dt, held);
+      const held = this.actors.find(a => a.state === 'held' && a.hand === i), bolt = this.stepBolt(h, g, i, dt, held); if (h) h.ask = h.mode !== 'pinch' ? 0 : h.was !== 'pinch' ? R.grabFor : Math.max(0, h.ask - dt); // a pinch made just before reaching someone still takes them
+      const busy = bolt || this.stepCatch(h, g, i, dt, held);
       if (!h) { g.off = (g.off || 0) + dt; if (held && g.off > R.lostHand) this.release(held, i, 'lost-tracking'); return; }
       if (h.prev) { const k = 1 - Math.exp(-dt * 25);
         h.vy += ((h.y - h.prev.y) / dt - h.vy) * k; h.speed += (Math.hypot(h.x - h.prev.x, h.z - h.prev.z) / dt - h.speed) * k; }
@@ -254,11 +321,11 @@ export class Sim {
         this.emit('slap', { hand: i, hits: hit.length, x: h.x, z: h.z });
       }
       if (!busy && h.mode !== 'pinch') for (const a of this.actors) if (a.hop > 0 && a.state === 'run' && this.touches(h, a)) { a.hop = 0; a.zoom = R.zoom; this.emit('five', { id: a.id, hand: i }); }
-      h.ask = h.mode !== 'pinch' ? 0 : h.was !== 'pinch' ? R.grabFor : Math.max(0, h.ask - dt); // a pinch made just before reaching someone still takes them
       if (h.ask > 0 && !busy && !held && !g.rest && this.gap(h) < R.grabUp) {
         const c = this.actors.filter(a => (a.state === 'run' || a.state === 'down') && dist(a, h) < R.grabR).sort((a, b) => (b.state === 'down') - (a.state === 'down') || dist(a, h) - dist(b, h))[0], F = this.fake;
         if (F && dist(F, h) < R.grabR && !(c && c.state === 'down' && dist(c, h) < dist(F, h))) { this.fake = null; h.ask = 0; this.tire(g, R.tricked, true); this.emit('tricked', { hand: i, by: F.by, x: +F.x.toFixed(2), z: +F.z.toFixed(2) }); }
         else if (c) {
+          const L = this.lend; if (L && L.on && L.i === i) L[c.state === 'down' ? 'saved' : 'lifts']++;
           if (c.state === 'down') { c.saved++; const k = this.calls.find(q => q.id === c.id && !q.end); if (k) { k.end = 'saved'; k.after = +(this.time - k.t).toFixed(2); this.emit('saved', { id: c.id, cause: k.cause, after: k.after, others: k.others }); } }
           else this.emit('lift', { id: c.id });
           const cr = Math.hypot(c.x, c.z); g.near = cr < SACRED_R ? Math.max(cr, 0.5) : 0; // picked up beside the temple: may be carried out, never further in
@@ -278,9 +345,11 @@ export class Sim {
   }
   release(a, i, why) { // the god may not carry anyone into the temple grounds
     a.state = 'run'; a.hand = -1; a.immune = R.immune; a.breath = R.breath; this.tire(this.grip[i], this.grip[i].max - this.grip[i].time < R.fumble ? R.slipRest : R.gripRest); // a fumble can be retried at once, a real carry tires the hand
+    const L = this.lend; if (L && L.on && L.i === i) a.putDown = { by: L, at: this.time }; else a.putDown = null;
     const r = Math.hypot(a.x, a.z); if (r > RADIUS) { a.x *= RADIUS / r; a.z *= RADIUS / r; } this.emit('release', { id: a.id, why });
   }
   fall(a, cause) {
+    if (a.putDown && this.time - a.putDown.at < R.harmFor) a.putDown.by.harm++; a.putDown = null; // whoever put them there has some explaining to do
     if (a.flame) this.emit('flame-out', { id: a.id });
     a.flame = false; a.hop = a.zoom = 0; a.state = 'down'; a.down = R.downTime; const others = this.actors.filter(b => b !== a && b.state === 'down').length;
     this.calls.push({ id: a.id, cause, t: this.time, others }); this.emit('down', { id: a.id, cause, others });
@@ -324,16 +393,17 @@ export class Sim {
     const top = [...this.actors].filter(a => a.delivered).sort((a, b) => b.delivered - a.delivered)[0];
     this.outcome = { dawn: this.lit >= this.need && !this.lost, god: this.tug > 0, lit: this.lit, need: this.need, top: top ? top.id : null,
       saved: this.calls.filter(c => c.end === 'saved').length, left: this.calls.filter(c => c.end === 'left').length };
+    if (this.lend) { const v = this.votes(), L = this.lend; this.outcome.hand = { id: L.id, god: this.godGuess === L.id, right: v.right, of: v.of, secret: v.right * 2 < v.of || !v.of, saved: L.saved, lifts: L.lifts, storms: L.storms, harm: L.harm, past: this.past.filter(id => id !== L.id) }; }
     this.emit('outcome', { ...this.outcome, tug: +this.tug.toFixed(2), people: this.actors.map(a => ({ id: a.id, bot: a.bot, origin: a.origin, end: a.state, delivered: a.delivered, saved: a.saved, left: a.left, taps: a.taps })) });
     this.go('result');
   }
   // viewer: 'god' never receives a hidden Shadow, so the headset cannot leak it.
   snapshot(viewer) {
-    const f = v => +v.toFixed(2), hide = viewer === 'god' && this.phase !== 'judge' && this.phase !== 'result';
+    const f = v => +v.toFixed(2), G = this.phase === 'guess', L = this.lend, hide = viewer === 'god' && !G && this.phase !== 'judge' && this.phase !== 'result';
     const F = this.fake, faker = F && { i: F.id, p: F.person, b: 0, o: 0, s: 'down', x: f(F.x), y: f(F.y), z: f(F.z), r: f(F.face), f: 0, hp: 0, mk: 0, pr: 0, dn: f(F.left), st: 0, dr: 0, br: 2, sh: f(Math.max(0, F.left - R.downTime + R.shout)), sr: 0, rd: 0, sv: 0, lf: 0, dl: 0, hv: 0, sd: 0, hop: 0, hr: 0, zm: 0 }; if (faker && viewer !== 'god') faker.fk = 1; // only the god is fooled
-    return { lv: this.level, fg: this.fog && this.fog.map(k => Math.round(k * 9)).join(''), rk: this.rocks.map(b => [f(b.x), f(b.z), f(b.t)]), ph: this.phase, left: f(this.left), sea: f(this.sea), need: this.need, lit: this.lit, vg: this.phase === 'flood' && this.lit >= this.need ? f(this.vigil) : null, fl: this.flames, fb: this.big, st: this.storm && { t: f(this.storm.left) }, br: f(this.brace / R.stormPush), bo: this.bolts, bt: this.lv.bolts && this.bolts < this.boltCap && !this.grip.some(g => g.bolt) ? f(this.boltT) : 0, hr: this.grip.map(g => [f(g.rest || 0), g.full || 1, g.numb ? 1 : 0, this.actors.some(a => a.state === 'held' && this.grip[a.hand] === g) ? f(g.time) : 0]), w: this.wave && { d: f(this.wave.dir), t: f(this.wave.left) }, tug: +this.tug.toFixed(3), out: this.outcome, rdy: this.gated && this.phase === 'learn' ? [...this.readiness(), this.godReady ? 1 : 0] : null,
-      a: [...this.actors.filter(a => !(hide && ((a.state === 'shadow' && a.stun <= 0 && a.mark <= 0) || this.hidden(a)))).map(a => ({ i: a.id, p: a.person, b: a.bot ? 1 : 0, o: a.origin === 'shadow' ? 1 : 0, s: a.state, x: f(a.x), y: f(a.y), z: f(a.z), r: f(a.face), f: a.flame ? +a.flame : 0, hp: a.flame === 2 && this.helped(a) ? 1 : 0, mk: f(a.mark), pr: f(a.pointRest),
-        dn: f(a.down), st: f(a.stun), dr: f(a.dashRest), br: f(a.breath), sh: f(a.shout), sr: f(a.shoutRest), rd: a.ready ? 1 : 0, sv: a.saved, lf: a.left, dl: a.delivered, hv: f(a.heave || 0), sd: a.side, hop: f(a.hop), hr: f(a.hopRest), zm: f(a.zoom), ...(viewer !== 'god' && a.state === 'shadow' ? { dg: a.hide > 0 ? a.like : -1, hd: f(a.hide), dgr: f(a.hideRest), fr: f(a.fakeRest) } : {}) })), ...(faker ? [faker] : [])],
-      h: this.hands.map((h, i) => h && { j: h.joints, m: h.mode, x: f(h.x), y: f(h.y), z: f(h.z), d: f(h.dir), lo: this.gap(h) < R.low ? 1 : 0, g: this.actors.some(a => a.hand === i) ? f(this.grip[i].time / this.grip[i].max) : 0, b: this.grip[i].bolt ? 1 : 0, gr: this.grip[i].rest > 0 ? 1 : 0 }) };
+    return { lv: this.level, fg: this.fog && this.fog.map(k => Math.round(k * 9)).join(''), rk: this.rocks.map(b => [f(b.x), f(b.z), f(b.t)]), ph: this.phase, left: f(this.left), sea: f(this.sea), need: this.need, lit: this.lit, vg: this.phase === 'flood' && this.lit >= this.need ? f(this.vigil) : null, fl: this.flames, fb: this.big, st: this.storm && { t: f(this.storm.left) }, br: f(this.brace / R.stormPush), bo: this.bolts, bt: this.lv.bolts && this.bolts < this.boltCap && !this.grip.some(g => g.bolt) ? f(this.boltT) : 0, hr: this.grip.map(g => [f(g.rest || 0), g.full || 1, g.numb ? 1 : 0, this.actors.some(a => a.state === 'held' && this.grip[a.hand] === g) ? f(g.time) : 0]), w: this.wave && { d: f(this.wave.dir), t: f(this.wave.left) }, ak: this.ask === null ? null : [f(this.ask), f(Math.max(...this.offer) / R.lendHold)], ln: L && L.on ? { i: L.i, c: L.by !== null ? 1 : 0, tk: f(L.take / R.takeHold), left: R.takes - this.past.length, n: this.past.length, hm: L.harm, sv: L.saved, li: L.lifts, st: L.storms } : null, gs: G ? { n: this.guessed(), god: viewer === 'god' ? this.godGuess : null, who: this.shown ? L.id : null, past: this.shown ? this.past.filter(id => id !== L.id) : null, ok: this.shown && this.godGuess === L.id ? 1 : 0, v: this.shown ? this.actors.map(a => a.guess || null) : null } : null, tug: +this.tug.toFixed(3), out: this.outcome, rdy: this.gated && this.phase === 'learn' ? [...this.readiness(), this.godReady ? 1 : 0] : null,
+      a: [...this.actors.filter(a => !(hide && ((a.state === 'shadow' && a.stun <= 0 && a.mark <= 0) || this.hidden(a)))).map(a => ({ i: a.id, p: a.person, b: a.bot ? 1 : 0, o: a.origin === 'shadow' && !(G && viewer === 'god') ? 1 : 0, s: G ? 'run' : a.state, x: f(a.x), y: f(a.y), z: f(a.z), r: f(a.face), f: a.flame ? +a.flame : 0, hp: a.flame === 2 && this.helped(a) ? 1 : 0, mk: f(a.mark), pr: f(a.pointRest),
+        dn: f(a.down), st: f(a.stun), dr: f(a.dashRest), br: f(a.breath), sh: f(a.shout), sr: f(a.shoutRest), rd: a.ready ? 1 : 0, sv: a.saved, lf: a.left, dl: a.delivered, hv: f(a.heave || 0), sd: a.side, hop: f(a.hop), hr: f(a.hopRest), zm: f(a.zoom), ...(viewer !== 'god' && !G && a.state === 'shadow' ? { dg: a.hide > 0 ? a.like : -1, hd: f(a.hide), dgr: f(a.hideRest), fr: f(a.fakeRest) } : {}) })), ...(faker ? [faker] : [])],
+      h: this.hands.map((h, i) => h && !(G && i !== L.i) && { j: h.joints, m: h.mode, x: f(h.x), y: f(h.y), z: f(h.z), d: f(h.dir), lo: this.gap(h) < R.low ? 1 : 0, g: this.actors.some(a => a.hand === i) ? f(this.grip[i].time / this.grip[i].max) : 0, b: this.grip[i].bolt ? 1 : 0, gr: this.grip[i].rest > 0 ? 1 : 0 }) };
   }
 }

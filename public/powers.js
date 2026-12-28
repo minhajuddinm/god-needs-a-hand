@@ -2,7 +2,7 @@
 const INK = '#0e2a38', SAND = '#f1dfb6', FLAME = '#ffb347', CORAL = '#ff7a5c', SKY = '#bcd4ff', secs = v => String(Math.max(1, Math.ceil(v)));
 // [label, word, colour, how full the ring is, seconds to show or null, picture]
 function rows(s, bolts) {
-  const hand = (i, name) => { const [rest, full, numb, carry] = s.hr[i]; return rest > 0.05 ? [name, numb ? 'Numb' : 'Resting', numb ? CORAL : SAND, 1 - rest / full, secs(rest), 'hand', i] : carry > 0 ? [name, 'Carrying', FLAME, s.h[i] ? s.h[i].g : 0, secs(carry), 'hand', i] : [name, 'Ready', FLAME, 1, null, 'hand', i]; };
+  const hand = (i, name) => { const [rest, full, numb, carry] = s.hr[i]; if (s.ln && s.ln.i === i) return [name, s.ln.c ? 'You hold it' : 'Lent out', '#7fe3e0', 1, null, 'hand', i]; return rest > 0.05 ? [name, numb ? 'Numb' : 'Resting', numb ? CORAL : SAND, 1 - rest / full, secs(rest), 'hand', i] : carry > 0 ? [name, 'Carrying', FLAME, s.h[i] ? s.h[i].g : 0, secs(carry), 'hand', i] : [name, 'Ready', FLAME, 1, null, 'hand', i]; };
   const out = [hand(0, 'Left hand'), hand(1, 'Right hand')];
   if (bolts) { const held = s.h.some(h => h && h.b); out.push(['Lightning', held ? 'In your hand' : s.bo ? s.bo > 1 ? 'Ready, twice' : 'Ready' : 'Charging', SKY, held || s.bo ? 1 : 1 - s.bt / BOLT, held || s.bo ? null : secs(s.bt), 'bolt']); }
   return out;
