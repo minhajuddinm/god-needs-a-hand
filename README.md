@@ -4,7 +4,7 @@ A five-minute party game for the CHI PLAY Interactivity track. One player is a g
 
 ## Play online
 
-The published version needs nothing installed. Open the site on a laptop for the big screen and a four-letter room code. Phones scan the QR code. For the god, press Play the god on this computer, or open `/god` in the Quest browser and enter the code. "Play alone" on a phone, laptop or Quest runs the whole game on that device.
+The published version, https://god-needs-a-hand.vercel.app, needs nothing installed. Open it on a laptop for the big screen and a four-letter room code. Phones scan the QR code. For the god, press Play the god on this computer, or open `/god` in the Quest browser and enter the code. "Play alone" on a phone, laptop or Quest runs the whole game on that device.
 
 The big screen's browser runs the game (`public/worker.js`), so keep that page open. Players connect to it directly, and `api/ws.js` on Vercel only introduces them, or passes messages on when a network blocks direct connections. To try this version locally, add `?online`: http://localhost:8080/?online.
 
